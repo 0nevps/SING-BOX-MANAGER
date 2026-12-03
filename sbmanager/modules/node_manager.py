@@ -5,7 +5,7 @@ from sbmanager.security import ValidationError, text, identifier
 from sbmanager.system.network import check_reality_target
 
 PROTOCOL_LABELS = {'reality': 'VLESS + REALITY + Vision', 'hysteria2': 'Hysteria2',
-                   'cloudflare_ws': 'VLESS + WebSocket + TLS', 'anytls': 'AnyTLS'}
+                   'cloudflare_ws': 'VLESS + WebSocket + TLS', 'anytls': 'AnyTLS', 'snell': 'Snell v5'}
 
 
 def host(value):
@@ -79,8 +79,9 @@ def configure(manager, engine, inbound_id, values, *, name=None, protocol=None):
         raise ValidationError('节点协议不可修改')
     if inbound['protocol'] == 'reality':
         values['server_name'] = values.get('server_name') or values['handshake']
-    for field in ('server_name', 'public_host'):
-        values[field] = host(values[field])
+    values['public_host'] = host(values['public_host'])
+    if protocol != 'snell':
+        values['server_name'] = host(values['server_name'])
     for field in ('port', 'public_port'):
         if type(values.get(field)) is not int or not 1 <= values[field] <= 65535:
             raise ValidationError('端口必须是 1–65535 之间的整数，请重新填写')

@@ -15,7 +15,7 @@ def build(state, acme_directory='/var/lib/sbmanager/acme'):
         from sbmanager.egress.registry import driver
         config['outbounds'].append(driver(profile['protocol']).build_outbound(profile))
     domains = sorted({i['settings']['server_name'] for i in state['inbounds'].values()
-                      if i['protocol'] != 'reality' and i.get('settings')})
+                      if i['protocol'] not in ('reality', 'snell') and i.get('settings')})
     if domains:
         config['certificate_providers'] = [{'type': 'acme', 'tag': 'managed-acme', 'domain': domains,
             'data_directory': acme_directory, 'provider': 'letsencrypt', 'disable_tls_alpn_challenge': True}]
@@ -32,52 +32,60 @@ def build(state, acme_directory='/var/lib/sbmanager/acme'):
         if (transport, port) in ports:
             raise ValidationError('有多个节点使用了相同的 TCP 或 UDP 端口。请到“节点管理 > 设置地址和端口”为它们设置不同端口')
         ports.add((transport, port))
+        node = {'type': protocol if protocol in ('hysteria2', 'anytls', 'snell') else 'vless',
+                'tag': key, 'listen': settings.get('listen', '::'), 'listen_port': port}
         users = []
         for uid, user in state['users'].items():
             if not user['enabled'] or key not in user['grants']:
                 continue
             secret = user['grants'][key]
-            entry = {'name': uid}
-            if protocol in ('hysteria2', 'anytls'):
-                entry['password'] = secret
+            route_match = {'inbound': [key]}
+            if protocol == 'snell':
+                node.update(version=5, psk=secret)
             else:
-                entry['uuid'] = secret
-                if protocol == 'reality':
-                    entry['flow'] = 'xtls-rprx-vision'
-            users.append(entry)
+                entry = {'name': uid}
+                if protocol in ('hysteria2', 'anytls'):
+                    entry['password'] = secret
+                else:
+                    entry['uuid'] = secret
+                    if protocol == 'reality':
+                        entry['flow'] = 'xtls-rprx-vision'
+                users.append(entry)
+                route_match['auth_user'] = [uid]
             binding = state['bindings'].get(f'{uid}:{key}')
             target = binding['active'] if binding else None
             if target is not None:
                 if target not in state['egress']:
                     raise ValidationError('用户设置的出口已不存在。请到“出口管理 > 切换用户出口”选择有效出口或直连')
                 if not state['egress'][target]['settings']['udp']:
-                    config['route']['rules'].append({'inbound': [key], 'auth_user': [uid],
+                    config['route']['rules'].append({**route_match,
                                                     'network': 'udp', 'action': 'reject'})
-                config['route']['rules'].append({'inbound': [key], 'auth_user': [uid],
+                config['route']['rules'].append({**route_match,
                                                 'action': 'route', 'outbound': target})
+        if protocol == 'snell' and 'psk' not in node:
+            continue
         if ipv4_only:
             # Proxy bindings above terminate routing before these direct-only rules.
             config['route']['rules'].extend([
                 {'inbound': [key], 'ip_version': 6, 'action': 'reject'},
                 {'inbound': [key], 'action': 'route', 'outbound': 'direct-ipv4'},
             ])
-        tls = {'enabled': True, 'server_name': settings['server_name']}
-        node = {'type': protocol if protocol in ('hysteria2', 'anytls') else 'vless',
-                'tag': key, 'listen': settings.get('listen', '::'), 'listen_port': port,
-                'users': users, 'tls': tls}
-        if protocol == 'reality':
-            tls['reality'] = {'enabled': True, 'handshake': {'server': settings['handshake'],
-                               'server_port': settings.get('handshake_port', 443)},
-                              'private_key': settings['private_key'], 'short_id': [settings['short_id']]}
-        else:
-            tls['certificate_provider'] = 'managed-acme'
-            if protocol == 'cloudflare_ws':
-                node['transport'] = {'type': 'ws', 'path': settings['path']}
+        if protocol != 'snell':
+            tls = {'enabled': True, 'server_name': settings['server_name']}
+            node.update(users=users, tls=tls)
+            if protocol == 'reality':
+                tls['reality'] = {'enabled': True, 'handshake': {'server': settings['handshake'],
+                                   'server_port': settings.get('handshake_port', 443)},
+                                  'private_key': settings['private_key'], 'short_id': [settings['short_id']]}
+            else:
+                tls['certificate_provider'] = 'managed-acme'
+                if protocol == 'cloudflare_ws':
+                    node['transport'] = {'type': 'ws', 'path': settings['path']}
         config['inbounds'].append(node)
     from sbmanager.core.forwarding import build_forwards
     for node in build_forwards(state):
         config['inbounds'].append(node)
         config['route']['rules'].append({'inbound': [node['tag']], 'action': 'route', 'outbound': 'direct'})
-    if not config['inbounds'] and not (state.get('deployed') and 'forwards' in state):
+    if not config['inbounds'] and not state['inbounds'] and not (state.get('deployed') and 'forwards' in state):
         raise ValidationError('还没有可用的节点或端口转发。请先添加节点或端口转发规则')
     return config

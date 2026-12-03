@@ -6,7 +6,7 @@ from sbmanager.security import ValidationError
 def export_user(state, user_id, inbound_id=None):
     user = state['users'].get(user_id)
     if not user or not user['enabled']:
-        raise ValidationError('找不到用户，或该用户已停用。请在“用户管理 > 启用或停用”核对并启用用户，再到“节点管理 > 查看节点”获取分享链接')
+        raise ValidationError('找不到用户，或该用户已停用。请在“用户管理 > 启用或停用”核对并启用用户，再到“节点管理 > 查看节点”获取连接信息')
     outbounds, links = [], []
     for iid, secret in user['grants'].items():
         if inbound_id is not None and iid != inbound_id:
@@ -18,6 +18,10 @@ def export_user(state, user_id, inbound_id=None):
         protocol = inbound['protocol']
         host = settings['public_host']
         port = settings.get('public_port', settings['port'])
+        if protocol == 'snell':
+            outbounds.append({'type': 'snell', 'tag': iid, 'server': host,
+                              'server_port': port, 'version': 4, 'psk': secret})
+            continue
         tls = {'enabled': True, 'server_name': settings['server_name']}
         node = {'type': protocol if protocol in ('hysteria2', 'anytls') else 'vless',
                 'tag': iid, 'server': host, 'server_port': port, 'tls': tls}
@@ -48,7 +52,7 @@ def export_user(state, user_id, inbound_id=None):
             path = '/'
         links.append(f'{scheme}://{quote(secret, safe="")}@{address}:{port}{path}?{urlencode(params)}#{quote(inbound["name"], safe="")}')
     if not outbounds:
-        raise ValidationError('这个用户还不能使用任何节点。请先到“用户管理 > 开通节点”授权，再查看节点分享链接')
+        raise ValidationError('这个用户还不能使用任何节点。请先到“用户管理 > 开通节点”授权，再查看节点连接信息')
     return {'links': links, 'config': {'inbounds': [{'type': 'mixed', 'tag': 'local', 'listen': '127.0.0.1', 'listen_port': 2080}],
             'outbounds': [{'type': 'selector', 'tag': 'proxy', 'outbounds': [n['tag'] for n in outbounds]}] + outbounds,
             'route': {'final': 'proxy'}}}

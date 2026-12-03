@@ -2,7 +2,7 @@
 from sbmanager.security import ValidationError, text, identifier, credential
 from sbmanager.egress.registry import driver
 
-PROTOCOLS = ('reality', 'hysteria2', 'cloudflare_ws', 'anytls')
+PROTOCOLS = ('reality', 'hysteria2', 'cloudflare_ws', 'anytls', 'snell')
 
 
 def require(mapping, key, label):
@@ -48,7 +48,7 @@ class Manager:
 
     def add_inbound(self, name, protocol):
         if protocol not in PROTOCOLS:
-            raise ValidationError('节点协议不支持。请输入 reality、hysteria2、cloudflare_ws 或 anytls')
+            raise ValidationError('节点协议不支持。请输入 reality、hysteria2、cloudflare_ws、anytls 或 snell')
         entry = {'id': identifier(), 'name': text(name, '节点名称'), 'protocol': protocol}
         def change(state):
             state['inbounds'][entry['id']] = entry

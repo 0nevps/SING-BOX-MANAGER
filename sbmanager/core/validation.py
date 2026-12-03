@@ -1,4 +1,5 @@
 """Reject malformed or inconsistent stored business state before it can be applied."""
+from sbmanager.modules.manager import PROTOCOLS
 from sbmanager.security import ValidationError
 
 
@@ -18,6 +19,7 @@ def validate_state(state):
         hopping_rules(state)
         validate_forwards(state)
         names = set()
+        snell_grants = set()
         for key, user in state['users'].items():
             if user['id'] != key or type(user['enabled']) is not bool or not isinstance(user['grants'], dict):
                 raise ValueError()
@@ -27,8 +29,12 @@ def validate_state(state):
             for iid, secret in user['grants'].items():
                 if iid not in state['inbounds'] or not isinstance(secret, str) or not secret:
                     raise ValueError()
+                if state['inbounds'][iid]['protocol'] == 'snell':
+                    if iid in snell_grants:
+                        raise ValidationError('Snell 节点已有授权用户。请为另一位用户添加独立 Snell 节点，或先取消原用户的权限')
+                    snell_grants.add(iid)
         for key, inbound in state['inbounds'].items():
-            if inbound['id'] != key or inbound['protocol'] not in ('reality', 'hysteria2', 'cloudflare_ws', 'anytls'):
+            if inbound['id'] != key or inbound['protocol'] not in PROTOCOLS:
                 raise ValueError()
         for key, profile in state['egress'].items():
             from sbmanager.egress.registry import driver

@@ -6,7 +6,7 @@ from pathlib import Path
 
 def inspect(state, acme_directory):
     domains = sorted({i['settings']['server_name'] for i in state['inbounds'].values()
-                      if i['protocol'] != 'reality' and i.get('settings')})
+                      if i['protocol'] not in ('reality', 'snell') and i.get('settings')})
     results = []
     for domain in domains:
         entry = {'domain': domain, 'issuer': 'sing-box ACME', 'public_http01': '申请证书需要外网通过域名访问 VPS 的 TCP 80 端口，请检查 DNS、防火墙、安全组和转发规则'}

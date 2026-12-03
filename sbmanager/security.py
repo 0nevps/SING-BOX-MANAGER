@@ -22,4 +22,4 @@ def identifier():
 
 
 def credential(protocol):
-    return secrets.token_urlsafe(24) if protocol in ('hysteria2', 'anytls') else identifier()
+    return secrets.token_urlsafe(24) if protocol in ('hysteria2', 'anytls', 'snell') else identifier()

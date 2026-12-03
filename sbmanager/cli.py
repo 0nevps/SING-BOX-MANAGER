@@ -219,7 +219,7 @@ def user_node(manager, granted=True):
     grants = state['users'][uid]['grants']
     nodes = {key: node for key, node in state['inbounds'].items() if (key in grants) == granted}
     iid = select_record(nodes, '选择节点', 'inbounds')
-    return uid, iid
+    return uid, iid, nodes[iid]['protocol']
 
 
 def confirm(warning):
@@ -239,10 +239,14 @@ def show_records(manager, kind):
         menu_text(f'{number}. {record["name"]}', tone='section')
         if kind == 'inbounds':
             settings = record.get('settings', {})
-            print('  协议：' + PROTOCOL_LABELS[record['protocol']])
+            protocol = record['protocol']
+            print('  协议：' + PROTOCOL_LABELS[protocol])
             print(f'  地址：{settings["public_host"]}:{settings.get("public_port", settings["port"])}' if settings else '  地址：未配置')
             if settings:
-                print(f'  监听端口：{settings["port"]} · SNI：{settings.get("server_name", "—")}')
+                listener = f'  监听端口：{settings["port"]}'
+                if protocol != 'snell':
+                    listener += f' · SNI：{settings.get("server_name", "—")}'
+                print(listener)
                 if 'hop_range' in settings:
                     print(f'  UDP 跳跃范围：{settings["hop_range"]}')
                 for field, label in (('handshake', '握手目标'), ('path', 'WebSocket 路径'),
@@ -251,15 +255,35 @@ def show_records(manager, kind):
                         print(f'  {label}：{settings[field]}')
             users = [user for user in state['users'].values()
                      if user['enabled'] and record['id'] in user['grants']]
+            label = '客户端配置' if protocol == 'snell' else '分享链接'
             if not settings:
-                print('  分享链接：节点未配置完整')
+                print(f'  {label}：节点未配置完整')
             elif not users:
-                print('  分享链接：无已启用的授权用户')
+                print(f'  {label}：无已启用的授权用户')
             else:
-                message('  分享链接含连接密钥，请勿公开', tone='warning')
+                message(f'  {label}含连接密钥，请勿公开', tone='warning')
                 for user in users:
                     print(f'  用户：{user["name"]}')
-                    print(export_user(state, user['id'], record['id'])['links'][0])
+                    exported = export_user(state, user['id'], record['id'])
+                    if protocol == 'snell':
+                        node = exported['config']['outbounds'][1]
+                        host, port, psk = node['server'], node['server_port'], node['psk']
+                        name = record['name']
+                        loon_name = name
+                        if any(c in name for c in '=,;#[]'):
+                            loon_name = f'Snell-{record["id"]}'
+                        quoted_psk = json.dumps(psk, ensure_ascii=False)
+                        print('  Loon（复制到 [Proxy]）')
+                        print(f'{loon_name} = Snell,{host},{port},{quoted_psk},version=4,udp=true')
+                        print('  Egern（添加到 proxies）')
+                        print(f'- snell:\n    name: {json.dumps(name, ensure_ascii=False)}'
+                              f'\n    server: {json.dumps(host)}\n    port: {port}'
+                              f'\n    psk: {quoted_psk}\n    version: 4\n    udp_relay: true')
+                        print('  Shadowrocket（适用于可选 Snell v4 的版本，手动添加）')
+                        print(f'    类型：Snell  ·  版本：4  ·  地址：{host}  ·  端口：{port}')
+                        print(f'    PSK：{psk}  ·  混淆：无')
+                    else:
+                        print(exported['links'][0])
         elif kind == 'users':
             message('  状态：' + ('启用' if record['enabled'] else '停用'),
                     tone='success' if record['enabled'] else 'warning')
@@ -337,7 +361,7 @@ def edit_node(manager, engine, adding=False):
     if protocol == 'reality':
         target = reality_target(values['public_host'], previous)
         values['handshake'] = values['server_name'] = target
-    else:
+    elif protocol != 'snell':
         values['server_name'] = node_field('证书域名', previous.get('server_name', values['public_host']))
         if protocol == 'hysteria2':
             ports = node_field('UDP 跳跃范围（例如 20000-30000；输入 - 关闭）', previous.get('hop_range', '-'))
@@ -391,7 +415,7 @@ def user_action(action, manager):
             manager.add_user_all(name)
         message('用户已添加' if action == 2 else '用户已添加，已开通全部节点')
     elif action in (5, 6, 7):
-        uid, iid = user_node(manager, granted=action != 5)
+        uid, iid, protocol = user_node(manager, granted=action != 5)
         if action == 5:
             manager.grant(uid, iid)
             message('节点已开通')
@@ -399,9 +423,11 @@ def user_action(action, manager):
             if confirm('将取消此节点权限，并移除对应出口设置。'):
                 manager.revoke(uid, iid)
                 message('节点权限已取消')
-        elif confirm('旧连接密钥将失效，请到“节点管理 > 查看节点”获取新分享链接并更新客户端。'):
-            manager.reset_credential(uid, iid)
-            message('连接密钥已重置')
+        else:
+            label = '客户端配置' if protocol == 'snell' else '分享链接'
+            if confirm(f'旧连接密钥将失效，请到“节点管理 > 查看节点”获取新{label}并更新客户端。'):
+                manager.reset_credential(uid, iid)
+                message('连接密钥已重置')
     else:
         uid = select_record(manager.store.read()['users'], '选择用户', 'users')
         if action == 4:
@@ -432,7 +458,7 @@ def egress_action(action, manager):
         edit_egress(manager)
         message('出口已添加')
     elif action in (5, 6):
-        uid, iid = user_node(manager)
+        uid, iid, _ = user_node(manager)
         state = manager.store.read()
         if action == 5:
             options = [(None, '直连（DIRECT）')]

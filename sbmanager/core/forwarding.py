@@ -41,7 +41,7 @@ def check_forward_conflict(state, values):
                 if start <= values['listen_port'] <= end:
                     raise PortInUse('端口转发与 Hysteria2 UDP 跳跃范围冲突')
             occupied.add(('udp' if node['protocol'] == 'hysteria2' else 'tcp', settings['port']))
-            if node['protocol'] != 'reality':
+            if node['protocol'] not in ('reality', 'snell'):
                 occupied.add(('tcp', 80))
     for entry in state.get('forwards', {}).values():
         networks = ('tcp', 'udp') if entry['network'] == 'both' else (entry['network'],)
