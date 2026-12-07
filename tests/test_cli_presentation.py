@@ -35,25 +35,25 @@ class CliPresentationTests(unittest.TestCase):
         for text in ('复制', 'ID', 'SOCKS5', '删除用户', 'users 是用户'):
             self.assertNotIn(text, output)
         self.assertLessEqual(len(output.splitlines()), 36)
-        self.assertRegex(output, r'(?m)^ +SING-BOX MANAGER · 主菜单$')
-        self.assertLess(output.index('主机名：'), output.index('请选择操作：'))
-        self.assertLess(output.index('sing-box 服务：'), output.index('[业务配置]'))
+        self.assertRegex(output, r'(?m)^│ +SING-BOX MANAGER · 主菜单 +│$')
+        self.assertLess(output.index('主机名'), output.index('── 业务配置 ──'))
+        self.assertLess(output.index('sing-box 服务'), output.index('── 业务配置 ──'))
         self.assertEqual(['业务配置', '运行与维护', '系统设置'],
-                         re.findall(r'^  \[(.+)\]$', output, re.MULTILINE))
+                         re.findall(r'^  ── (.+) ──$', output, re.MULTILINE))
 
     def test_menu_rules_are_short_on_wide_terminals(self):
         with patch('sbmanager.cli.shutil.get_terminal_size', return_value=os.terminal_size((120, 24))):
             output, _ = self.run_menu(['2', '0', '0'])
-        rules = re.findall(r'^[=-]+$', output, re.MULTILINE)
+        rules = re.findall(r'^[╭╰─]+[╮╯─]*$', output, re.MULTILINE)
         self.assertTrue(rules)
         self.assertTrue(all(len(rule) == 56 for rule in rules))
         title = next(line for line in output.splitlines() if 'SING-BOX MANAGER' in line)
-        self.assertEqual(15, len(title) - len(title.lstrip()))
+        self.assertTrue(title.startswith('│') and title.endswith('│'))
 
     def test_submenu_returns_to_main(self):
         output, _ = self.run_menu(['2', '0', '0'])
         self.assertEqual(2, output.count('主菜单'))
-        self.assertRegex(output, r'(?m)^ +用户管理$')
+        self.assertRegex(output, r'(?m)^│ +用户管理 +│$')
         self.assertIn('\n   0) 返回\n', output)
         self.assertIn('删除用户', output)
         self.assertNotIn('删除出口', output)
@@ -64,7 +64,7 @@ class CliPresentationTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()) as output:
                 with self.assertRaises(Cancelled):
                     choose(title, enumerate(labels, 1), back='返回')
-                self.assertNotRegex(output.getvalue(), r'(?m)^  \[.+\]$')
+                self.assertNotRegex(output.getvalue(), r'(?m)^  ── .+ ──$')
         self.assertEqual(('节点流量仅用 IPv4', '开启 BBR'), MENUS[6][1])
 
     def test_every_menu_number_dispatches_to_its_matching_action(self):
@@ -96,15 +96,15 @@ class CliPresentationTests(unittest.TestCase):
 
     def test_terminal_uses_semantic_colors(self):
         output, prompts = self.run_menu(['2', '0', '0'], TerminalOutput())
-        self.assertIn('\x1b[1;32mSING-BOX MANAGER · 主菜单\x1b[0m', output)
-        self.assertIn('\x1b[32m' + '=' * 56 + '\x1b[0m', output)
-        self.assertIn('\x1b[34m   1) \x1b[0m\x1b[32m节点管理\x1b[0m', output)
+        self.assertIn('\x1b[1;36mSING-BOX MANAGER · 主菜单\x1b[0m', output)
+        self.assertIn('\x1b[90m╭' + '─' * 54 + '╮\x1b[0m', output)
+        self.assertIn('\x1b[36m   1) \x1b[0m节点管理', output)
         self.assertIn('\x1b[31m删除用户\x1b[0m', output)
         self.assertIn('\x1b[33m取消节点权限\x1b[0m', output)
         self.assertNotIn('[危险]', output)
         self.assertNotIn('[注意]', output)
         self.assertIn('\x1b[33m   0) \x1b[0m', output)
-        self.assertIn('\x1b[32m  请输入选项 [0-8]: \x1b[0m', prompts)
+        self.assertIn('\x1b[36m  ❯ \x1b[0m请输入选项 [0-8]: ', prompts)
 
     def test_no_color_and_dumb_terminal_disable_colors(self):
         for environment in ({'NO_COLOR': '', 'TERM': 'xterm'}, {'TERM': 'dumb'}):
@@ -114,8 +114,8 @@ class CliPresentationTests(unittest.TestCase):
 
     def test_invalid_choice_retries_without_leaving_menu(self):
         output, _ = self.run_menu(['99', '2', '2', 'Alice', '0', '0'], TerminalOutput())
-        self.assertIn('\x1b[33m编号无效', output)
-        self.assertIn('\x1b[32m用户已添加\x1b[0m', output)
+        self.assertIn('\x1b[33m! 编号无效', output)
+        self.assertIn('\x1b[32m✓ 用户已添加\x1b[0m', output)
         self.assertNotIn('本次操作已结束', output)
 
     def test_all_menus_omit_risk_suffixes_without_color(self):
@@ -169,11 +169,11 @@ class CliPresentationTests(unittest.TestCase):
                 contextlib.redirect_stdout(output):
             main_status(deployment)
         text = output.getvalue()
-        self.assertIn('\x1b[32m  主机名：\x1b[0m\x1b[34mvps-example\x1b[0m', text)
-        self.assertIn('\x1b[34m6.1.0-amd64\x1b[0m', text)
-        self.assertIn('\x1b[34mDebian GNU/Linux 12\x1b[0m', text)
-        self.assertIn('\x1b[31m未运行\x1b[0m', text)
-        self.assertIn('\x1b[32m已开启\x1b[0m', text)
+        self.assertIn('\x1b[90m  主机名        \x1b[0mvps-example', text)
+        self.assertIn('6.1.0-amd64', text)
+        self.assertIn('Debian GNU/Linux 12', text)
+        self.assertIn('\x1b[31m○ 未运行\x1b[0m', text)
+        self.assertIn('\x1b[32m● 已开启\x1b[0m', text)
         deployment.service.restart.assert_not_called()
 
     def test_host_information_failure_does_not_block_menu(self):
@@ -182,9 +182,9 @@ class CliPresentationTests(unittest.TestCase):
                 patch('sbmanager.cli.platform.freedesktop_os_release', create=True,
                       side_effect=OSError('missing')):
             output, _ = self.run_menu(['0'])
-        self.assertIn('主机名：未知（读取失败）', output)
-        self.assertIn('系统：未知', output)
-        self.assertIn('发行版：未知（读取失败）', output)
+        self.assertRegex(output, r'主机名\s+未知（读取失败）')
+        self.assertRegex(output, r'系统\s+未知')
+        self.assertRegex(output, r'发行版\s+未知（读取失败）')
         self.assertIn('0) 退出', output)
         self.assertNotIn('操作未完成', output)
 
@@ -196,7 +196,7 @@ class CliPresentationTests(unittest.TestCase):
                     patch('builtins.open', mock_open(read_data=(
                         '# distribution metadata\nNAME=Debian\nPRETTY_NAME=' + value + '\n'))) as source:
                 output, _ = self.run_menu(['0'])
-                self.assertIn('发行版：' + value.strip('\'"'), output)
+                self.assertRegex(output, r'发行版\s+' + re.escape(value.strip('\'"')))
                 self.assertIn('0) 退出', output)
                 source.assert_called_once_with('/etc/os-release', encoding='utf-8')
 
@@ -206,7 +206,7 @@ class CliPresentationTests(unittest.TestCase):
         with patch('sbmanager.cli.platform', spec=['node', 'release']), \
                 patch('builtins.open', source):
             output, _ = self.run_menu(['0'])
-        self.assertIn('发行版：Debian GNU/Linux 11', output)
+        self.assertRegex(output, r'发行版\s+Debian GNU/Linux 11')
         self.assertEqual(['/etc/os-release', '/usr/lib/os-release'],
                          [call.args[0] for call in source.call_args_list])
 
@@ -216,7 +216,7 @@ class CliPresentationTests(unittest.TestCase):
                     patch('sbmanager.cli.platform', spec=['node', 'release']), \
                     patch('builtins.open', side_effect=error):
                 output, _ = self.run_menu(['0'])
-                self.assertIn('发行版：未知（读取失败）', output)
+                self.assertRegex(output, r'发行版\s+未知（读取失败）')
                 self.assertIn('0) 退出', output)
 
     def test_python39_missing_or_invalid_distribution_name_does_not_block_menu(self):
@@ -227,7 +227,7 @@ class CliPresentationTests(unittest.TestCase):
                     patch('sbmanager.cli.platform', spec=['node', 'release']), \
                     patch('builtins.open', mock_open(read_data=content)):
                 output, _ = self.run_menu(['0'])
-                self.assertIn('发行版：' + expected, output)
+                self.assertRegex(output, r'发行版\s+' + re.escape(expected))
                 self.assertIn('0) 退出', output)
 
     def test_narrow_main_menu_wraps_host_information_and_title(self):
@@ -250,13 +250,13 @@ class CliPresentationTests(unittest.TestCase):
         with patch('builtins.input', return_value='  1  ') as reader, \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual('value', choose('选择节点', [('value', '示例节点')]))
-        reader.assert_called_once_with('  请输入选项 [0-1]: ')
+        reader.assert_called_once_with('  ❯ 请输入选项 [0-1]: ')
 
     def test_input_starts_on_its_own_line_and_strips_whitespace(self):
         with patch('builtins.input', return_value='  value  ') as reader, \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual('value', ask('用户名'))
-        reader.assert_called_once_with('用户名\n> ')
+        reader.assert_called_once_with('用户名\n❯ ')
 
     def test_keyboard_interrupt_and_eof_exit_cleanly(self):
         for error in (KeyboardInterrupt, EOFError):

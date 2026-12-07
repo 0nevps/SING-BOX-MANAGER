@@ -205,11 +205,11 @@ class BbrMenuTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(0, run(Mock(), Mock(), deployment))
         text = output.getvalue()
-        self.assertIn('BBR：未开启', text)
-        self.assertIn('BBR：已开启', text)
-        self.assertIn('sing-box 服务：未运行', text)
-        self.assertIn('sing-box 服务：运行中', text)
-        self.assertLess(text.index('BBR：未开启'), text.index('[业务配置]'))
+        self.assertRegex(text, r'BBR\s+○ 未开启')
+        self.assertRegex(text, r'BBR\s+● 已开启')
+        self.assertRegex(text, r'sing-box 服务\s+○ 未运行')
+        self.assertRegex(text, r'sing-box 服务\s+● 运行中')
+        self.assertLess(text.index('○ 未开启'), text.index('── 业务配置 ──'))
         enable.assert_called_once_with()
         self.assertEqual(2, enabled.call_count)
         self.assertEqual(2, deployment.service.active.call_count)
@@ -221,9 +221,9 @@ class BbrMenuTests(unittest.TestCase):
                 patch('sbmanager.cli.bbr.enabled', side_effect=OSError('no procfs')), \
                 contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(0, run(Mock(), Mock(), deployment))
-        self.assertIn('BBR：未知（读取失败）', output.getvalue())
-        self.assertIn('sing-box 服务：未知（读取失败）', output.getvalue())
-        self.assertNotIn('BBR：未开启', output.getvalue())
+        self.assertRegex(output.getvalue(), r'BBR\s+○ 未知（读取失败）')
+        self.assertRegex(output.getvalue(), r'sing-box 服务\s+○ 未知（读取失败）')
+        self.assertNotIn('未开启', output.getvalue())
 
     def test_status_wraps_in_narrow_terminal(self):
         import os

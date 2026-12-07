@@ -22,13 +22,20 @@ from sbmanager.system import bbr, network, reality_neighbors
 
 
 STYLES = {
-    'title': '\033[1;32m',
-    'section': '\033[32m',
-    'accent': '\033[32m',
-    'info': '\033[34m',
+    'title': '\033[1;36m',
+    'section': '\033[1;36m',
+    'accent': '\033[36m',
+    'muted': '\033[90m',
+    'info': '\033[36m',
     'success': '\033[32m',
     'warning': '\033[33m',
     'error': '\033[31m',
+}
+TONE_ICONS = {
+    'success': '✓',
+    'warning': '!',
+    'error': '✗',
+    'info': '·',
 }
 MENUS = (
     ('节点管理', ('查看节点', '添加节点', '修改节点', '删除节点')),
@@ -58,11 +65,14 @@ def styled(text, tone):
 
 
 def message(*parts, tone='success'):
-    print(styled(' '.join(str(part) for part in parts), tone))
+    text = ' '.join(str(part) for part in parts)
+    icon = TONE_ICONS.get(tone)
+    prefix = f'{icon} ' if icon else ''
+    print(styled(prefix + text, tone))
 
 
 def ask(label, tone='accent'):
-    return input(styled(label, tone) + '\n' + styled('> ', 'accent')).strip()
+    return input(styled(label, tone) + '\n' + styled('❯ ', 'accent')).strip()
 
 
 def menu_width():
@@ -96,22 +106,42 @@ def menu_text(text, prefix='  ', tone=None, prefix_tone=None, continuation=None)
 
 
 def menu_rule():
-    print(styled('=' * menu_width(), 'accent'))
+    print(styled('─' * menu_width(), 'muted'))
 
 
 def menu_heading(title):
     print()
-    menu_rule()
+    width = menu_width()
     heading = 'SING-BOX MANAGER · 主菜单' if title == '主菜单' else title
-    padding = max(0, (menu_width() - display_width(heading)) // 2)
-    menu_text(heading, prefix=' ' * padding, tone='title', continuation='  ')
-    menu_rule()
+    heading_width = display_width(heading)
+    if width >= 6 and heading_width <= width - 4:
+        inner = width - 2
+        space = inner - heading_width
+        left = space // 2
+        right = space - left
+        print(styled('╭' + '─' * inner + '╮', 'muted'))
+        print(styled('│', 'muted') + ' ' * left + styled(heading, 'title')
+              + ' ' * right + styled('│', 'muted'))
+        print(styled('╰' + '─' * inner + '╯', 'muted'))
+    else:
+        menu_rule()
+        padding = max(0, (width - heading_width) // 2)
+        menu_text(heading, prefix=' ' * padding, tone='title', continuation='  ')
+        menu_rule()
     print()
 
 
-def menu_field(label, value, tone='info'):
-    menu_text(str(value), prefix=f'  {label}：', tone=tone,
-              prefix_tone='accent', continuation='    ')
+def menu_field(label, value, tone=None):
+    width = menu_width()
+    if width >= 32:
+        pad = max(1, 14 - display_width(label))
+        prefix = f'  {label}' + ' ' * pad
+        continuation = ' ' * display_width(prefix)
+    else:
+        prefix = f'  {label}：'
+        continuation = '    '
+    menu_text(str(value), prefix=prefix, tone=tone,
+              prefix_tone='muted', continuation=continuation)
 
 
 # Keep grouping on the main menu; submenus remain short numbered lists.
@@ -150,16 +180,16 @@ def main_status(deployment):
     print()
     try:
         active = deployment.service.active()
-        service = '运行中' if active else '未运行'
+        service = '● 运行中' if active else '○ 未运行'
         service_tone = 'success' if active else 'error'
     except (OSError, ValueError, subprocess.SubprocessError):
-        service, service_tone = '未知（读取失败）', 'warning'
+        service, service_tone = '○ 未知（读取失败）', 'warning'
     try:
         active = bbr.enabled()
-        congestion = '已开启' if active else '未开启'
+        congestion = '● 已开启' if active else '○ 未开启'
         bbr_tone = 'success' if active else 'warning'
     except (OSError, ValueError):
-        congestion, bbr_tone = '未知（读取失败）', 'warning'
+        congestion, bbr_tone = '○ 未知（读取失败）', 'warning'
     menu_field('BBR', congestion, tone=bbr_tone)
     menu_field('sing-box 服务', service, tone=service_tone)
     print()
@@ -177,19 +207,25 @@ def choose(title, options, back='取消', status=None):
         menu_heading(title)
         if status is not None:
             status()
-        menu_text('请选择操作：', tone='accent')
         groups = MENU_GROUPS.get(title, {}) if back != '取消' else {}
+        if not groups:
+            menu_text('请选择操作：', tone='muted')
         for number, (_, label) in enumerate(options, 1):
             if number in groups:
-                print()
-                menu_text(f'[{groups[number]}]', tone='section')
-            tone = 'error' if label in DANGEROUS else 'warning' if label in CAUTION else 'accent'
-            menu_text(label, prefix=f'  {number:>2}) ', tone=tone,
-                      prefix_tone='info' if tone == 'accent' else tone)
+                if number > 1:
+                    print()
+                if menu_width() >= display_width(groups[number]) + 10:
+                    print(styled('  ── ', 'muted') + styled(groups[number], 'section') + styled(' ──', 'muted'))
+                else:
+                    menu_text(groups[number], prefix='  ── ', tone='section', prefix_tone='muted')
+            tone = 'error' if label in DANGEROUS else 'warning' if label in CAUTION else None
+            prefix_tone = tone or 'accent'
+            menu_text(label, prefix=f'  {number:>2}) ', tone=tone, prefix_tone=prefix_tone)
         print()
-        menu_text(back, prefix='   0) ', tone='accent', prefix_tone='warning')
+        menu_text(back, prefix='   0) ', tone=None, prefix_tone='warning')
         print()
-        answer = input(styled(f'  请输入选项 [0-{len(options)}]: ', 'accent')).strip()
+        prompt = styled('  ❯ ', 'accent') + f'请输入选项 [0-{len(options)}]: '
+        answer = input(prompt).strip()
         if answer == '0':
             raise Cancelled
         if answer.isascii() and answer.isdecimal() and 1 <= int(answer) <= len(options):
@@ -228,6 +264,12 @@ def confirm(warning):
     return ask(warning + '\n确认？[y/N]', tone='warning').lower() == 'y'
 
 
+def record_item(branch, label, value, tone=None):
+    pad = max(1, 10 - display_width(label))
+    prefix = styled(f'  {branch} {label}' + ' ' * pad, 'muted')
+    print(prefix + (styled(str(value), tone) if tone else str(value)))
+
+
 def show_records(manager, kind):
     state = manager.store.read()
     records = state[kind]
@@ -237,35 +279,39 @@ def show_records(manager, kind):
     menu_heading({'inbounds': '节点列表', 'users': '用户列表', 'egress': '出口列表'}[kind])
     for number, record in enumerate(records.values(), 1):
         if number > 1:
-            print(styled('-' * min(32, menu_width()), 'accent'))
-        menu_text(f'{number}. {record["name"]}', tone='section')
+            print()
+            print(styled('  ' + '─' * max(1, min(36, menu_width() - 2)), 'muted'))
+            print()
         if kind == 'inbounds':
             settings = record.get('settings', {})
             protocol = record['protocol']
-            print('  协议：' + PROTOCOL_LABELS[protocol])
-            print(f'  地址：{settings["public_host"]}:{settings.get("public_port", settings["port"])}' if settings else '  地址：未配置')
+            print(styled(f'  {number}. {record["name"]}', 'section')
+                  + styled(f' · {PROTOCOL_LABELS[protocol]}', 'muted'))
+            rows = [('地址', f'{settings["public_host"]}:{settings.get("public_port", settings["port"])}' if settings else '未配置')]
             if settings:
-                listener = f'  监听端口：{settings["port"]}'
+                listener = str(settings['port'])
                 if protocol != 'snell':
                     listener += f' · SNI：{settings.get("server_name", "—")}'
-                print(listener)
+                rows.append(('监听端口', listener))
                 if 'hop_range' in settings:
-                    print(f'  UDP 跳跃范围：{settings["hop_range"]}')
-                for field, label in (('handshake', '握手目标'), ('path', 'WebSocket 路径'),
+                    rows.append(('跳跃范围', settings['hop_range']))
+                for field, label in (('handshake', '握手目标'), ('path', 'WS 路径'),
                                      ('connection_mode', '连接方式')):
                     if field in settings:
-                        print(f'  {label}：{settings[field]}')
+                        rows.append((label, settings[field]))
             users = [user for user in state['users'].values()
                      if user['enabled'] and record['id'] in user['grants']]
             label = '客户端配置' if protocol == 'snell' else '分享链接'
+            for field_label, value in rows:
+                record_item('├─', field_label, value)
             if not settings:
-                print(f'  {label}：节点未配置完整')
+                record_item('└─', label, '节点未配置完整', tone='warning')
             elif not users:
-                print(f'  {label}：无已启用的授权用户')
+                record_item('└─', label, '无已启用的授权用户', tone='muted')
             else:
-                message(f'  {label}含连接密钥，请勿公开', tone='warning')
+                record_item('└─', label, '含连接密钥，请勿公开', tone='warning')
                 for user in users:
-                    print(f'  用户：{user["name"]}')
+                    print(styled(f'     用户：{user["name"]}', 'accent'))
                     exported = export_user(state, user['id'], record['id'])
                     if protocol == 'snell':
                         node = exported['config']['outbounds'][1]
@@ -275,35 +321,40 @@ def show_records(manager, kind):
                         if any(c in name for c in '=,;#[]'):
                             loon_name = f'Snell-{record["id"]}'
                         quoted_psk = json.dumps(psk, ensure_ascii=False)
-                        print('  Loon（复制到 [Proxy]）')
+                        print(styled('     Loon（复制到 [Proxy]）', 'muted'))
                         print(f'{loon_name} = Snell,{host},{port},{quoted_psk},version=4,udp=true')
-                        print('  Egern（添加到 proxies）')
+                        print(styled('     Egern（添加到 proxies）', 'muted'))
                         print(f'- snell:\n    name: {json.dumps(name, ensure_ascii=False)}'
                               f'\n    server: {json.dumps(host)}\n    port: {port}'
                               f'\n    psk: {quoted_psk}\n    version: 4\n    udp_relay: true')
-                        print('  Shadowrocket（适用于可选 Snell v4 的版本，手动添加）')
+                        print(styled('     Shadowrocket（适用于可选 Snell v4 的版本，手动添加）', 'muted'))
                         print(f'    类型：Snell  ·  版本：4  ·  地址：{host}  ·  端口：{port}')
                         print(f'    PSK：{psk}  ·  混淆：无')
                     else:
                         print(exported['links'][0])
                         if protocol == 'hysteria2' and 'hop_range' in settings:
-                            print(f'  端口跳跃提示：若客户端不支持链接中的端口段，请填写主端口 {settings["port"]} '
-                                  f'+ 端口跳跃 {settings["hop_range"]}（或改为 mport={settings["hop_range"]}）')
+                            print(styled(f'     端口跳跃提示：若客户端不支持链接中的端口段，请填写主端口 {settings["port"]} '
+                                         f'+ 端口跳跃 {settings["hop_range"]}（或改为 mport={settings["hop_range"]}）', 'muted'))
         elif kind == 'users':
-            message('  状态：' + ('启用' if record['enabled'] else '停用'),
-                    tone='success' if record['enabled'] else 'warning')
+            badge = styled('● 启用', 'success') if record['enabled'] else styled('○ 停用', 'warning')
+            print(styled(f'  {number}. {record["name"]}', 'section') + '  ' + badge)
             if not record['grants']:
-                print('  节点：未开通')
-            for iid in record['grants']:
-                binding = state['bindings'].get(f'{record["id"]}:{iid}', {})
-                active = binding.get('active')
-                egress = state['egress'][active]['name'] if active else '直连'
-                print(f'  节点：{state["inbounds"][iid]["name"]} · 出口：{egress}')
+                record_item('└─', '节点', '未开通', tone='muted')
+            else:
+                grants = list(record['grants'])
+                for index, iid in enumerate(grants):
+                    binding = state['bindings'].get(f'{record["id"]}:{iid}', {})
+                    active = binding.get('active')
+                    egress = state['egress'][active]['name'] if active else '直连'
+                    branch = '└─' if index == len(grants) - 1 else '├─'
+                    record_item(branch, '节点', f'{state["inbounds"][iid]["name"]} · 出口：{egress}')
         else:
             settings = record['settings']
-            print('  协议：' + record['protocol'].upper())
-            print(f'  服务器：{settings["server"]}:{settings["port"]}')
-            print('  UDP：' + ('声明支持，未验证' if settings['udp'] else '已阻止'))
+            print(styled(f'  {number}. {record["name"]}', 'section')
+                  + styled(f' · {record["protocol"].upper()}', 'muted'))
+            record_item('├─', '服务器', f'{settings["server"]}:{settings["port"]}')
+            record_item('└─', 'UDP', '声明支持，未验证' if settings['udp'] else '已阻止',
+                        tone='warning' if settings['udp'] else 'muted')
 
 
 def node_field(label, default=''):
@@ -527,11 +578,13 @@ def forward_action(action, manager):
     if action == 1:
         if not records:
             message('暂无端口转发', tone='warning')
+            return
+        menu_heading('端口转发列表')
         for number, record in enumerate(records.values(), 1):
             network = 'TCP + UDP' if record['network'] == 'both' else record['network'].upper()
             menu_text(f'{record["name"]} · {network} · [{record["listen"]}]:{record["listen_port"]}'
-                      f' 转发到 [{record["target"]}]:{record["target_port"]} · 直连',
-                      prefix=f'  {number:>2}) ', tone='accent', prefix_tone='info')
+                      f' → [{record["target"]}]:{record["target_port"]} · 直连',
+                      prefix=f'  {number:>2}) ', tone=None, prefix_tone='accent')
     elif action in (2, 3):
         key, previous = None, {}
         if action == 3:

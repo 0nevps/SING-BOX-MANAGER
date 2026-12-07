@@ -26,7 +26,7 @@ class StartupTests(unittest.TestCase):
                  contextlib.redirect_stdout(output):
                 self.assertEqual(0, main())
             self.assertEqual(2, output.getvalue().count('主菜单'))
-            self.assertEqual(2, sum(line.strip() == '节点管理'
+            self.assertEqual(2, sum(line.strip('│ ') == '节点管理'
                                     for line in output.getvalue().splitlines()))
             self.assertNotIn('首次设置向导', output.getvalue())
             self.assertEqual(4, reader.call_count)

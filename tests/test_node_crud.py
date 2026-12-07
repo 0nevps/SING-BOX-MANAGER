@@ -267,7 +267,7 @@ class NodeCrudTests(unittest.TestCase):
                 node_action(1, self.manager, self.engine)
             self.assertIn(export_user(state, uid, iid)['links'][0], output.getvalue())
             self.assertNotIn(state['users'][disabled]['grants'][iid], output.getvalue())
-            self.assertIn('分享链接含连接密钥', output.getvalue())
+            self.assertIn('含连接密钥，请勿公开', output.getvalue())
             self.assertIn('节点未配置完整', output.getvalue())
 
     def test_view_without_granted_users_has_no_link(self):
