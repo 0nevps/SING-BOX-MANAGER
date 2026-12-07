@@ -32,25 +32,33 @@ def parse_link(value):
         name = text(decoded(fragment), '出口名称') if fragment else ''
         if '?' in body:
             raise ValidationError('暂不支持分享链接中的查询参数或 SS 插件')
-        if protocol == 'ss' and '@' not in body:
-            body = decode64(body)
-        parsed = urlsplit(protocol + '://' + body)
-        if parsed.path not in ('', '/') or not parsed.hostname or parsed.port is None:
-            raise ValueError()
-        settings = {'server': parsed.hostname, 'port': parsed.port, 'udp': False}
         if protocol == 'ss':
-            userinfo, separator, _ = parsed.netloc.rpartition('@')
-            if not separator:
+            if '@' not in body:
+                body = decode64(body)
+                userinfo, separator, hostport = body.rpartition('@')
+                if not separator:
+                    raise ValueError()
+            else:
+                userinfo, _, hostport = body.rpartition('@')
+                userinfo = decoded(userinfo)
+                if ':' not in userinfo:
+                    userinfo = decode64(userinfo)
+            parsed = urlsplit('ss://' + hostport)
+            if (parsed.path not in ('', '/') or parsed.query or parsed.fragment
+                    or parsed.username is not None or parsed.password is not None
+                    or not parsed.hostname or parsed.port is None):
                 raise ValueError()
-            userinfo = decoded(userinfo)
-            if ':' not in userinfo:
-                userinfo = decode64(userinfo)
             method, separator, password = userinfo.partition(':')
             if not separator:
                 raise ValueError()
-            settings.update(method=method, password=password)
+            settings = {'server': parsed.hostname, 'port': parsed.port, 'udp': False,
+                        'method': method, 'password': password}
         else:
-            settings.update(username=decoded(parsed.username or ''), password=decoded(parsed.password or ''))
+            parsed = urlsplit(protocol + '://' + body)
+            if parsed.path not in ('', '/') or not parsed.hostname or parsed.port is None:
+                raise ValueError()
+            settings = {'server': parsed.hostname, 'port': parsed.port, 'udp': False,
+                        'username': decoded(parsed.username or ''), 'password': decoded(parsed.password or '')}
         return protocol, driver(protocol).validate(settings), name
     except ValidationError:
         raise

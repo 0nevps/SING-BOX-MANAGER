@@ -26,12 +26,17 @@ class EgressLinkTests(unittest.TestCase):
         self.manager = Manager(StateStore(Path(self.temp.name) / 'state'))
 
     def test_supported_formats(self):
+        ss2022_key = base64.b64encode(bytes(range(240, 256))).decode()
+        self.assertIn('/', ss2022_key)
+        self.assertIn('+', ss2022_key)
         links = [
             ('http://alice:p%40ss@proxy.example:8080/#HTTP', 'http', 'p@ss'),
             ('socks5://alice:p%3Ass@[2001:db8::1]:1080#SOCKS', 'socks5', 'p:ss'),
             ('ss://' + b64('aes-128-gcm:secret') + '@proxy.example:8388#SS', 'ss', 'secret'),
             ('ss://' + b64('aes-128-gcm:secret@proxy.example:8388'), 'ss', 'secret'),
             ('ss://aes-128-gcm:p%40ss@proxy.example:8388', 'ss', 'p@ss'),
+            ('ss://' + b64(f'2022-blake3-aes-128-gcm:{ss2022_key}@proxy.example:8388'), 'ss', ss2022_key),
+            ('ss://' + base64.b64encode(f'2022-blake3-aes-128-gcm:{ss2022_key}'.encode()).decode() + '@[2001:db8::1]:8388', 'ss', ss2022_key),
         ]
         for link, expected, password in links:
             with self.subTest(protocol=expected):
@@ -54,6 +59,7 @@ class EgressLinkTests(unittest.TestCase):
     def test_invalid_links_do_not_leak_secrets_or_write(self):
         for link in ('vless://secret@host:443', 'https://secret@host:443',
                      'ss://invalid', 'ss://aes-128-gcm:secret@host:8388?plugin=x',
+                     'ss://' + b64('aes-128-gcm:secret@host:8388?plugin=x'),
                      'http://user:secret@host:0', 'http://user:secret@host:65536',
                      'http://user:secret@host', 'http://user:secret@host:80/path',
                      'http://user:secret%ZZ@host:80', 'http://user:secret%0A@host:80',

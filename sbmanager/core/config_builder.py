@@ -29,6 +29,8 @@ def build(state, acme_directory='/var/lib/sbmanager/acme'):
         if type(port) is not int or not 1 <= port <= 65535:
             raise ValidationError('节点端口不正确。请到“节点管理 > 设置地址和端口”填写 1–65535 之间的整数')
         transport = 'udp' if protocol == 'hysteria2' else 'tcp'
+        if domains and transport == 'tcp' and port == 80:
+            raise ValidationError('存在需要 ACME 证书的节点时，TCP 80 端口必须保留给证书验证。请到“节点管理 > 修改节点”更换其他端口')
         if (transport, port) in ports:
             raise ValidationError('有多个节点使用了相同的 TCP 或 UDP 端口。请到“节点管理 > 设置地址和端口”为它们设置不同端口')
         ports.add((transport, port))

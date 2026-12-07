@@ -75,8 +75,27 @@ with tarfile.open(root / 'package.tar.gz') as archive:
 SOURCE
 }
 download_source
-# Pin the engine independently of the manager's main branch.
+# Pin the default engine independently of the manager's main branch,
+# while preserving a newer 1.14.x sing-box previously upgraded by the user.
 engine_version=1.14.4
+if [[ -x /opt/sbmanager/current/sing-box ]]; then
+    installed_version=$(python3 -I - "$engine_version" <<'VERSION'
+import re, subprocess, sys
+pinned = tuple(int(part) for part in sys.argv[1].split('.'))
+try:
+    output = subprocess.run(['/opt/sbmanager/current/sing-box', 'version'],
+                            capture_output=True, text=True, timeout=10, check=True).stdout
+except (OSError, subprocess.SubprocessError):
+    output = ''
+match = re.search(r'sing-box version (1\.14\.(\d+))', output)
+if match and 'with_acme' in output and (1, 14, int(match.group(2))) > pinned:
+    print(match.group(1))
+VERSION
+    )
+    if [[ -n "$installed_version" ]]; then
+        engine_version="$installed_version"
+    fi
+fi
 engine_name="sing-box-$engine_version-linux-$arch"
 fetch "https://github.com/SagerNet/sing-box/releases/download/v$engine_version/$engine_name.tar.gz" "$tmp/engine.tar.gz"
 fetch "https://api.github.com/repos/SagerNet/sing-box/releases/tags/v$engine_version" "$tmp/engine-release.json"
@@ -159,7 +178,7 @@ cp -R "$tmp/package/." "$install_dir/"
 install -m 755 "$tmp/sing-box" "$install_dir/sing-box"
 printf '%s\n' "$commit" > "$install_dir/.source-commit"
 printf '%s\n' "$repo" > "$install_dir/.source-repository"
-ln -s "$install_dir" /opt/sbmanager/current.new
+ln -sfn "$install_dir" /opt/sbmanager/current.new
 mv -Tf /opt/sbmanager/current.new /opt/sbmanager/current
 cat > /usr/local/bin/sbmanager <<'WRAPPER'
 #!/bin/sh
@@ -187,12 +206,6 @@ systemctl daemon-reload
 systemctl enable sbmanager-sing-box.service
 if [[ $was_active -eq 1 ]]; then
     if ! systemctl restart sbmanager-sing-box.service || ! systemctl is-active --quiet sbmanager-sing-box.service; then
-        if [[ -n "$old" ]]; then
-            ln -s "$old" /opt/sbmanager/current.rollback
-            mv -Tf /opt/sbmanager/current.rollback /opt/sbmanager/current
-            systemctl restart sbmanager-sing-box.service
-        fi
-        echo '升级未完成，已尝试恢复旧程序。请运行 sudo sbmanager，到“服务管理 > 查看状态”和“查看日志”检查' >&2
         exit 1
     fi
 fi

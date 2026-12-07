@@ -123,7 +123,8 @@ class SourceInstallationTests(unittest.TestCase):
         self.assertNotIn('无需重复安装', SOURCE)
         self.assertIn('mktemp -d "/opt/sbmanager/builds/', SOURCE)
         self.assertIn('cp -R "$tmp/package/." "$install_dir/"', SOURCE)
-        self.assertIn('ln -s "$install_dir" /opt/sbmanager/current.new', SOURCE)
+        self.assertIn('ln -sfn "$install_dir" /opt/sbmanager/current.new', SOURCE)
+        self.assertEqual(1, SOURCE.count('ln -sfn "$old" /opt/sbmanager/current.rollback'))
 
     def test_source_switch_preserves_previous_build_and_business_data(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -160,6 +161,22 @@ class SourceInstallationTests(unittest.TestCase):
             self.assertEqual(3, len(set(directories)))
             self.assertEqual('a' * 40, (directories[0] / 'main.py').read_text())
             self.assertEqual('{"users": {"alice": {}}}', state.read_text())
+
+    def test_installer_preserves_newer_114_engine_with_acme(self):
+        snippet = SOURCE.split('engine_version=1.14.4\n', 1)[1].split('\nengine_name=', 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'sing-box'
+            script = 'engine_version=1.14.4\n' + snippet.replace('/opt/sbmanager/current/sing-box', str(binary)) + '\necho "$engine_version"\n'
+            for output, expected in (
+                    ('sing-box version 1.14.8\nTags: with_acme\n', '1.14.8'),
+                    ('sing-box version 1.14.2\nTags: with_acme\n', '1.14.4'),
+                    ('sing-box version 1.14.9\nTags: with_gvisor\n', '1.14.4')):
+                with self.subTest(expected=expected, output=output.splitlines()[0]):
+                    binary.write_text(f'#!/bin/sh\nprintf %s {output!r}\n')
+                    binary.chmod(0o755)
+                    result = subprocess.run(['bash', '-eu', '-c', script], capture_output=True, text=True, timeout=10)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(expected, result.stdout.strip())
 
     def test_workflow_pins_runner_compatible_with_python39(self):
         workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/checks.yml').read_text()

@@ -181,6 +181,51 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual('unrelated', outside.read_text())
         self.assertFalse(maintenance.COMMAND.is_symlink())
 
+    def test_kernel_upgrade_uses_install_lock_verifies_rollback_and_cleans_backup(self):
+        import hashlib, io as _io, json as _json, tarfile as _tarfile
+        from sbmanager.core.state_manager import StateStore
+        from sbmanager.system import kernel
+
+        binary = self.root / 'bin' / 'sing-box'
+        binary.parent.mkdir()
+        binary.write_bytes(b'old-binary')
+        config_path = self.root / 'config.json'
+        config_path.write_text('{"inbounds": []}')
+        store = StateStore(self.root / 'store')
+
+        buf = _io.BytesIO()
+        with _tarfile.open(fileobj=buf, mode='w:gz') as archive:
+            payload = b'new-binary'
+            info = _tarfile.TarInfo('sing-box-1.14.8-linux-amd64/sing-box')
+            info.size = len(payload)
+            archive.addfile(info, _io.BytesIO(payload))
+        tar_bytes = buf.getvalue()
+        release = _json.dumps({
+            'prerelease': False, 'draft': False,
+            'assets': [{'name': 'sing-box-1.14.8-linux-amd64.tar.gz',
+                        'digest': 'sha256:' + hashlib.sha256(tar_bytes).hexdigest()}]
+        }).encode()
+
+        service = Mock()
+        service.active.return_value = True
+        service.health.side_effect = [ValidationError('boom'), None]
+        deployment = Mock(store=store, config_path=config_path, service=service)
+        deployment.engine.binary = str(binary)
+
+        with patch.object(kernel, 'INSTALL_LOCK', maintenance.INSTALL_LOCK), \
+             patch.object(kernel.platform, 'system', return_value='Linux'), \
+             patch.object(kernel.platform, 'machine', return_value='x86_64'), \
+             patch.object(kernel, 'download', side_effect=[release, tar_bytes]), \
+             patch.object(kernel, 'SingBox') as sb_cls:
+            with self.assertRaisesRegex(ValidationError, '已换回旧版'):
+                kernel.upgrade(deployment, '1.14.8')
+            sb_cls.assert_called_once()
+        self.assertEqual(b'old-binary', binary.read_bytes())
+        self.assertEqual(2, service.restart.call_count)
+        self.assertEqual(2, service.health.call_count)
+        self.assertFalse(binary.with_name('sing-box.previous').exists())
+        self.assertFalse(binary.with_name('sing-box.candidate').exists())
+
 
 class MaintenanceMenuTests(unittest.TestCase):
     def menu(self, answers):

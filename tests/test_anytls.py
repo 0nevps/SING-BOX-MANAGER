@@ -176,6 +176,16 @@ class AnyTLSTests(unittest.TestCase):
             with self.subTest(port=port), self.assertRaises(ValidationError):
                 self.manager.add_forward({'name': 'forward', 'listen_port': port,
                                           'target': 'target.example', 'target_port': 8080, 'network': 'tcp'})
+        # TCP 80 is also reserved against other TCP inbounds when ACME is active, while UDP 80 stays allowed.
+        conflict = copy.deepcopy(self.store.read())
+        conflict['inbounds']['tcp80'] = {'id': 'tcp80', 'name': 'TCP80', 'protocol': 'anytls',
+                                         'settings': {**self.values, 'port': 80, 'public_port': 80}}
+        with self.assertRaises(ValidationError):
+            build(conflict)
+        udp80 = copy.deepcopy(self.store.read())
+        udp80['inbounds']['udp80'] = {'id': 'udp80', 'name': 'UDP80', 'protocol': 'hysteria2',
+                                      'settings': {**self.values, 'port': 80, 'public_port': 80}}
+        self.assertEqual(3, len(build(udp80)['inbounds']))
         validate_state(self.store.read())
 
     def test_invalid_node_values_do_not_write(self):

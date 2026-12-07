@@ -10,6 +10,7 @@ import urllib.request
 from pathlib import Path
 from sbmanager.core.transaction_manager import atomic_write
 from sbmanager.security import ValidationError
+from sbmanager.system.maintenance import INSTALL_LOCK, exclusive_lock
 from sbmanager.system.singbox import SingBox
 
 
@@ -50,7 +51,7 @@ def upgrade(deployment, version):
         engine.version()
         if deployment.config_path.exists():
             engine.check(deployment.config_path)
-        with deployment.store.locked():
+        with exclusive_lock(INSTALL_LOCK), deployment.store.locked():
             if deployment.config_path.exists():
                 engine.check(deployment.config_path)
             was_active = deployment.service.active()
@@ -62,10 +63,16 @@ def upgrade(deployment, version):
                 if was_active:
                     deployment.service.restart()
                     deployment.service.health(json.loads(deployment.config_path.read_text()))
-            except Exception:
-                atomic_write(binary, backup.read_bytes())
-                binary.chmod(0o755)
-                deployment.service.restart()
-                raise ValidationError('新版 sing-box 启动检查未通过，已换回旧版并重启服务。请到“服务管理 > 查看状态”和“查看日志”确认') from None
+            except Exception as failure:
+                try:
+                    atomic_write(binary, backup.read_bytes())
+                    binary.chmod(0o755)
+                    if was_active:
+                        deployment.service.restart()
+                        deployment.service.health(json.loads(deployment.config_path.read_text()))
+                except Exception as recovery:
+                    raise ValidationError('新版 sing-box 启动检查未通过，恢复旧版也失败。请到“服务管理 > 查看状态”和“查看日志”排查') from recovery
+                raise ValidationError('新版 sing-box 启动检查未通过，已换回旧版并重启服务。请到“服务管理 > 查看状态”和“查看日志”确认') from failure
     finally:
         candidate.unlink(missing_ok=True)
+        backup.unlink(missing_ok=True)

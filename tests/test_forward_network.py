@@ -94,6 +94,27 @@ class ForwardNetworkTests(unittest.TestCase):
         self.assertEqual(factory.return_value.__enter__.return_value.bind.call_args_list,
                          [call(('::', 443)), call(('::', 8443)), call(('::', 80))])
 
+    @patch('sbmanager.system.network.socket.socket')
+    def test_ipv6_disabled_falls_back_to_ipv4_for_unspecified_only(self, factory):
+        ipv4_sock = unittest.mock.MagicMock()
+        factory.side_effect = [OSError(errno.EAFNOSUPPORT, 'Address family not supported'), ipv4_sock]
+        check_available(direct('::', 'tcp'))
+        self.assertEqual(factory.call_args_list, [
+            call(socket.AF_INET6, socket.SOCK_STREAM),
+            call(socket.AF_INET, socket.SOCK_STREAM)])
+        ipv4_sock.__enter__.return_value.bind.assert_called_once_with(('0.0.0.0', 9000))
+
+        occupied = unittest.mock.MagicMock()
+        occupied.__enter__.return_value.bind.side_effect = OSError(errno.EADDRINUSE, 'Address already in use')
+        factory.side_effect = [OSError(errno.EAFNOSUPPORT, 'Address family not supported'), occupied]
+        with self.assertRaisesRegex(PortInUse, r'TCP \[0\.0\.0\.0\]:9000'):
+            check_available(direct('::', 'tcp'))
+
+        factory.side_effect = OSError(errno.EAFNOSUPPORT, 'Address family not supported')
+        with self.assertRaises(ValidationError) as raised:
+            check_available(direct('::1', 'tcp'))
+        self.assertNotIsInstance(raised.exception, PortInUse)
+
     def health(self, config, output):
         with patch.object(Systemd, 'active', return_value=True), patch(
                 'sbmanager.system.systemd.subprocess.run', return_value=SimpleNamespace(stdout=output)), patch(
@@ -101,8 +122,8 @@ class ForwardNetworkTests(unittest.TestCase):
             Systemd().health(config)
 
     def test_health_both_protocols_ipv4_ipv6(self):
-        for address, endpoint in [('127.0.0.1', '127.0.0.1'), ('::1', '[::1]'), ('::', '*')]:
-            with self.subTest(address=address):
+        for address, endpoint in [('127.0.0.1', '127.0.0.1'), ('::1', '[::1]'), ('::', '*'), ('::', '0.0.0.0')]:
+            with self.subTest(address=address, endpoint=endpoint):
                 self.health(direct(address),
                             f'tcp LISTEN 0 128 {endpoint}:9000 *:*\n'
                             f'udp UNCONN 0 0 {endpoint}:9000 *:*\n')

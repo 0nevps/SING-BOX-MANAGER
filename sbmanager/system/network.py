@@ -37,13 +37,22 @@ def check_available(config):
         listeners.append(('tcp', '::', 80))
     for protocol, address, port in listeners:
         kind = socket.SOCK_DGRAM if protocol == 'udp' else socket.SOCK_STREAM
-        family = socket.AF_INET6 if ipaddress.ip_address(address).version == 6 else socket.AF_INET
+        ip = ipaddress.ip_address(address)
+        family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
         try:
             with socket.socket(family, kind) as sock:
                 if family == socket.AF_INET6:
                     sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
                 sock.bind((address, port))
         except OSError as error:
+            if family == socket.AF_INET6 and ip.is_unspecified and error.errno in (errno.EAFNOSUPPORT, errno.EPROTONOSUPPORT):
+                try:
+                    with socket.socket(socket.AF_INET, kind) as sock:
+                        sock.bind(('0.0.0.0', port))
+                    continue
+                except OSError as fallback_error:
+                    error = fallback_error
+                    address = '0.0.0.0'
             if error.errno == errno.EADDRINUSE:
                 raise PortInUse(f'监听端口已被占用：{protocol.upper()} [{address}]:{port}') from None
             raise ValidationError(f'无法使用端口 {port}，可能已被其他程序占用或当前权限不足。请检查端口占用、root 权限和系统网络设置') from None

@@ -42,7 +42,9 @@ class Systemd:
                 needed = set(inbound_listeners(config))
                 if all((protocol, str(ipaddress.ip_address(address)), port) in listeners
                        or (ipaddress.ip_address(address).is_unspecified
-                           and (protocol, '*', port) in listeners)
+                           and ((protocol, '*', port) in listeners
+                                or (ipaddress.ip_address(address).version == 6
+                                    and (protocol, '0.0.0.0', port) in listeners)))
                        for protocol, address, port in needed):
                     return
             time.sleep(1)
