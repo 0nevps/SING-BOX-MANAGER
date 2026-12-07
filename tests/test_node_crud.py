@@ -95,9 +95,29 @@ class NodeCrudTests(unittest.TestCase):
                     node_action(2, self.manager, self.engine)
                 expected_prompt = '公网 IP 或域名' + (f' [{default}]' if default else '')
                 self.assertEqual(expected_prompt, reader.call_args_list[3].args[0].splitlines()[0])
+                expected_cert_prompt = '证书域名' if answer == '' else f'证书域名 [{expected}]'
+                self.assertEqual(expected_cert_prompt, reader.call_args_list[4].args[0].splitlines()[0])
                 node = next(node for node in self.store.read()['inbounds'].values()
                             if node['settings']['port'] == port)
                 self.assertEqual(expected, node['settings']['public_host'])
+
+    def test_certificate_domain_rejects_ip_and_does_not_default_to_ip(self):
+        self.addresses.return_value = {'ipv4': '203.0.113.10'}
+        for bad_domain in ('', '203.0.113.10', '2001:db8::1', 'localhost', '203.0.113.999', 'node.example.'):
+            with self.subTest(bad_domain=bad_domain):
+                with self.assertRaises(ValueError):
+                    self.action(2, ['2', '', '', '', bad_domain, ''])
+                self.assertEqual({}, self.store.read()['inbounds'])
+        # Legacy state that previously saved an IP as server_name must still load,
+        # omit the IP default when edited, and save cleanly once changed to a domain.
+        iid = self.manager.add_inbound('Legacy HY2', 'hysteria2')
+        self.store.update(lambda state: state['inbounds'][iid].update(settings={
+            'port': 443, 'public_port': 443, 'public_host': '203.0.113.10', 'server_name': '203.0.113.10'}))
+        with patch('builtins.input', side_effect=['1', '', '', 'Hy2.Example.COM', '']) as reader, \
+             contextlib.redirect_stdout(io.StringIO()):
+            node_action(3, self.manager, self.engine)
+        self.assertEqual('证书域名', reader.call_args_list[3].args[0].splitlines()[0])
+        self.assertEqual('hy2.example.com', self.store.read()['inbounds'][iid]['settings']['server_name'])
 
     def test_cancel_and_invalid_add_leave_no_partial_node(self):
         for answers in (['2', '0'], ['2', '', '0'], ['2', '', '', '0']):

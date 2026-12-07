@@ -8,15 +8,32 @@ PROTOCOL_LABELS = {'reality': 'VLESS + REALITY + Vision', 'hysteria2': 'Hysteria
                    'cloudflare_ws': 'VLESS + WebSocket + TLS', 'anytls': 'AnyTLS', 'snell': 'Snell v5'}
 
 
-def host(value):
-    value = text(value, 'IP 地址或域名')
+def is_ip(value):
     try:
         ipaddress.ip_address(value)
-        return value
+        return True
     except ValueError:
-        if len(value) > 253 or not all(re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', p) for p in value.rstrip('.').split('.')):
-            raise ValidationError('IP 地址或域名格式不正确。请只填写地址，不要加 http://、端口或路径')
+        return False
+
+
+def host(value):
+    value = text(value, 'IP 地址或域名')
+    if is_ip(value):
         return value
+    if len(value) > 253 or not all(re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', p) for p in value.rstrip('.').split('.')):
+        raise ValidationError('IP 地址或域名格式不正确。请只填写地址，不要加 http://、端口或路径')
+    return value
+
+
+def domain(value, label='域名'):
+    value = text(value, label)
+    if is_ip(value):
+        raise ValidationError(f'{label}必须填写域名，不能填写 IP 地址')
+    labels = value.split('.')
+    if len(value) > 253 or len(labels) < 2 or labels[-1].isdigit() or not all(
+            re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', p) for p in labels):
+        raise ValidationError(f'{label}格式不正确。请只填写完整域名（例如 node.example.com），不要加 http://、端口或路径')
+    return value.lower()
 
 
 def websocket_path(value, existing=None):
@@ -81,7 +98,8 @@ def configure(manager, engine, inbound_id, values, *, name=None, protocol=None):
         values['server_name'] = values.get('server_name') or values['handshake']
     values['public_host'] = host(values['public_host'])
     if protocol != 'snell':
-        values['server_name'] = host(values['server_name'])
+        label = 'REALITY 目标网站域名' if protocol == 'reality' else '证书域名'
+        values['server_name'] = domain(values.get('server_name'), label)
     for field in ('port', 'public_port'):
         if type(values.get(field)) is not int or not 1 <= values[field] <= 65535:
             raise ValidationError('端口必须是 1–65535 之间的整数，请重新填写')

@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 import unicodedata
-from sbmanager.modules.node_manager import configure, ask_inbound_ports, PROTOCOL_LABELS
+from sbmanager.modules.node_manager import configure, ask_inbound_ports, is_ip, PROTOCOL_LABELS
 from sbmanager.modules.export_manager import export_user
 from sbmanager.modules.certificate_manager import inspect
 from sbmanager.core.transaction_manager import atomic_write, encode
@@ -310,6 +310,8 @@ def node_field(label, default=''):
 
 def reality_target(public_host, previous):
     current = previous.get('server_name') or previous.get('handshake', '')
+    if current and is_ip(current):
+        current = ''
     print('1) 手动输入目标域名（也可直接输入域名）\n2) 按节点入口推荐目标域名')
     value = node_field('REALITY 目标网站域名', current)
     if value == '2':
@@ -362,7 +364,10 @@ def edit_node(manager, engine, adding=False):
         target = reality_target(values['public_host'], previous)
         values['handshake'] = values['server_name'] = target
     elif protocol != 'snell':
-        values['server_name'] = node_field('证书域名', previous.get('server_name', values['public_host']))
+        previous_domain = previous.get('server_name', '')
+        default_domain = previous_domain if previous_domain and not is_ip(previous_domain) else (
+            '' if is_ip(values['public_host']) else values['public_host'])
+        values['server_name'] = node_field('证书域名', default_domain)
         if protocol == 'hysteria2':
             ports = node_field('UDP 跳跃范围（例如 20000-30000；输入 - 关闭）', previous.get('hop_range', '-'))
             if ports == '-':

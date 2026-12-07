@@ -182,7 +182,8 @@ class AnyTLSTests(unittest.TestCase):
         self.manager.add_user('existing')
         before = self.store.path.read_bytes()
         for changes in ({'port': 0}, {'public_port': 65536}, {'port': True},
-                        {'public_host': 'bad host'}, {'server_name': 'bad host'}):
+                        {'public_host': 'bad host'}, {'server_name': 'bad host'},
+                        {'server_name': '203.0.113.10'}, {'server_name': '2001:db8::1'}):
             with self.subTest(changes=changes), self.assertRaises(ValidationError):
                 self.add_node(**changes)
             self.assertEqual(before, self.store.path.read_bytes())
