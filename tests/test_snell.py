@@ -53,16 +53,23 @@ class SnellTests(unittest.TestCase):
         state = self.store.read()
         self.assertEqual(psk, state['users'][uid]['grants'][iid])
         output = self.action(1)
-        self.assertIn(f'Snell-{iid} = Snell,2001:db8::1,2443,"{psk}",version=4,udp=true', output)
-        self.assertIn(f'- snell:\n    name: "Snell = #1"\n    server: "2001:db8::1"\n    port: 2443'
-                      f'\n    psk: "{psk}"\n    version: 4\n    udp_relay: true', output)
-        self.assertIn('Shadowrocket', output)
-        self.assertIn(f'类型：Snell  ·  版本：4  ·  地址：2001:db8::1  ·  端口：2443\n    PSK：{psk}', output)
+        self.assertIn(f'Snell-{iid} = snell, 2001:db8::1, 2443, psk={psk}, version=4, reuse=true, udp-relay=true', output)
+        self.assertNotIn('Loon', output)
+        self.assertNotIn('Egern', output)
+        self.assertNotIn('Shadowrocket', output)
         self.assertNotIn(psk, json.dumps(self.manager.summary()))
         exported = export_user(state, uid, iid)
         self.assertEqual([], exported['links'])
         self.assertEqual({'type': 'snell', 'tag': iid, 'server': '2001:db8::1', 'server_port': 2443,
                           'version': 4, 'psk': psk}, exported['config']['outbounds'][1])
+
+    def test_show_preserves_safe_snell_name_in_surge_line(self):
+        iid = self.add_node(name='JP Snell 1', port=2443)
+        uid = self.manager.add_user('Alice')
+        self.manager.grant(uid, iid)
+        psk = self.store.read()['users'][uid]['grants'][iid]
+        output = self.action(1)
+        self.assertIn(f'JP Snell 1 = snell, node.example, 2443, psk={psk}, version=4, reuse=true, udp-relay=true', output)
 
     def test_second_owner_rejected_even_when_first_is_disabled(self):
         iid = self.add_node()

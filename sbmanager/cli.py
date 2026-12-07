@@ -316,20 +316,10 @@ def show_records(manager, kind):
                     if protocol == 'snell':
                         node = exported['config']['outbounds'][1]
                         host, port, psk = node['server'], node['server_port'], node['psk']
-                        name = record['name']
-                        loon_name = name
-                        if any(c in name for c in '=,;#[]'):
-                            loon_name = f'Snell-{record["id"]}'
-                        quoted_psk = json.dumps(psk, ensure_ascii=False)
-                        print(styled('     Loon（复制到 [Proxy]）', 'muted'))
-                        print(f'{loon_name} = Snell,{host},{port},{quoted_psk},version=4,udp=true')
-                        print(styled('     Egern（添加到 proxies）', 'muted'))
-                        print(f'- snell:\n    name: {json.dumps(name, ensure_ascii=False)}'
-                              f'\n    server: {json.dumps(host)}\n    port: {port}'
-                              f'\n    psk: {quoted_psk}\n    version: 4\n    udp_relay: true')
-                        print(styled('     Shadowrocket（适用于可选 Snell v4 的版本，手动添加）', 'muted'))
-                        print(f'    类型：Snell  ·  版本：4  ·  地址：{host}  ·  端口：{port}')
-                        print(f'    PSK：{psk}  ·  混淆：无')
+                        surge_name = record['name']
+                        if any(c in surge_name for c in '=,;#[]'):
+                            surge_name = f'Snell-{record["id"]}'
+                        print(f'{surge_name} = snell, {host}, {port}, psk={psk}, version=4, reuse=true, udp-relay=true')
                     else:
                         print(exported['links'][0])
                         if protocol == 'hysteria2' and 'hop_range' in settings:

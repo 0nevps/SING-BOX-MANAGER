@@ -227,11 +227,7 @@ AnyTLS 使用 TCP 监听；客户端如需转发 UDP，须支持协议的 UDP ov
 
 每个 Snell 节点只允许一名用户，另一名用户需要单独的节点和端口。在“2 用户管理 → 5 开通节点”授予权限时自动生成 PSK，同一用户的多个客户端可以共用。停用用户或取消权限会关闭监听。停用的用户仍占用授权，重新启用后原 PSK 恢复；取消权限后重新开通或重置连接密钥会生成新 PSK。
 
-授权后在“1 节点管理 → 1 查看节点”复制对应配置或填写参数：
-
-- **Loon**：把配置行复制到 `[Proxy]` 段。[Loon Snell 配置](https://nsloon.app/docs/Node/#snell)
-- **Egern**：把 YAML 条目添加到 `proxies` 列表。[Egern Snell 配置](https://doc.egernapp.com/docs/configuration/proxies/#snell)
-- **Shadowrocket**：若当前版本可选 Snell v4，手动填写地址、端口和 PSK，混淆选“无”。
+授权后在“1 节点管理 → 1 查看节点”复制单行 Surge 配置（`名称 = snell, 地址, 端口, psk=..., version=4, reuse=true, udp-relay=true`），可直接粘贴到 Surge 的 `[Proxy]` 段，或导入 Sub-Store 与其他节点的分享链接统一管理并转换给各客户端。节点名称包含 `=`、`,`、`;`、`#`、`[`、`]` 时，输出会自动改用 `Snell-<节点ID>` 避免破坏单行语法。
 
 启用用户并启动服务后再测试连接。使用不支持 UDP 的代理出口时，Snell 的 UDP 流量也会被阻止。[sing-box Snell 入站文档](https://github.com/SagerNet/sing-box/blob/v1.14.4/docs/configuration/inbound/snell.md)
 

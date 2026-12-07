@@ -67,7 +67,7 @@ curl -fsSL https://raw.githubusercontent.com/0nevps/SING-BOX-MANAGER/main/instal
 | **Hysteria2** | UDP 443 | ACME 域名证书 | 支持 UDP 端口跳跃（`nftables` 独立表），证书域名须填写域名 |
 | **VLESS + WebSocket + TLS** | TCP 8443 | ACME 域名证书 | 支持直连 VPS 或经 Cloudflare 443 回源，自动生成随机 WS 路径 |
 | **AnyTLS** | TCP 443 | ACME 域名证书 | 独立用户密码，支持 `anytls://` 分享链接与 sing-box 配置导出 |
-| **Snell v5** | TCP 443 | 无需证书 | 单用户独占端口（客户端用 v4），直接输出 Loon / Egern / Shadowrocket 配置 |
+| **Snell v5** | TCP 443 | 无需证书 | 单用户独占端口（客户端用 v4），输出 Surge / Sub-Store 单行配置 |
 
 ### 核心能力
 
