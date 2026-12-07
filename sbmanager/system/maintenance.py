@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 from sbmanager.security import ValidationError
+from sbmanager.system import port_hopping
 from sbmanager.system.systemd import Systemd
 
 
@@ -99,6 +100,10 @@ def _uninstall_files(paths):
         check=True, capture_output=True, text=True, timeout=15)
     if result.stdout.strip() != 'not-found':
         subprocess.run(['systemctl', 'disable', '--now', Systemd.unit], check=True, timeout=120)
+    try:
+        port_hopping.sync([])
+    except (FileNotFoundError, subprocess.SubprocessError):
+        pass
     for path in (UNIT, DROP_INS):
         _remove(path)
     subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=30)

@@ -106,6 +106,11 @@ class MaintenanceTests(unittest.TestCase):
         self.assertFalse(any('disable' in call.args[0] for call in self.calls.call_args_list))
         self.assertFalse(maintenance.COMMAND.exists())
 
+    def test_uninstall_clears_orphaned_port_hopping_rules(self):
+        with patch.object(maintenance.port_hopping, 'sync') as sync:
+            maintenance.uninstall()
+        sync.assert_called_once_with([])
+
     def test_service_stop_failure_keeps_all_files(self):
         self.calls.side_effect = [subprocess.CompletedProcess([], 0, stdout='loaded\n'),
                                  subprocess.CalledProcessError(1, 'systemctl')]

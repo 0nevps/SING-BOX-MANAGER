@@ -284,6 +284,9 @@ def show_records(manager, kind):
                         print(f'    PSK：{psk}  ·  混淆：无')
                     else:
                         print(exported['links'][0])
+                        if protocol == 'hysteria2' and 'hop_range' in settings:
+                            print(f'  端口跳跃提示：若客户端不支持链接中的端口段，请填写主端口 {settings["port"]} '
+                                  f'+ 端口跳跃 {settings["hop_range"]}（或改为 mport={settings["hop_range"]}）')
         elif kind == 'users':
             message('  状态：' + ('启用' if record['enabled'] else '停用'),
                     tone='success' if record['enabled'] else 'warning')

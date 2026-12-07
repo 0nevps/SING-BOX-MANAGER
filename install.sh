@@ -210,4 +210,21 @@ if [[ $was_active -eq 1 ]]; then
     fi
 fi
 rollback_ready=0
+python3 -I - /opt/sbmanager/builds /var/lib/sbmanager/install-backups "$install_dir" "$old" <<'PRUNE' || true
+import pathlib, shutil, sys
+builds, backups = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+current, previous = sys.argv[3], sys.argv[4]
+keep = {pathlib.Path(p).resolve() for p in (current, previous) if p}
+if builds.is_dir():
+    entries = sorted((p for p in builds.iterdir() if p.is_dir() and not p.is_symlink()),
+                     key=lambda p: p.stat().st_mtime, reverse=True)
+    for path in entries[5:]:
+        if path.resolve() not in keep:
+            shutil.rmtree(path, ignore_errors=True)
+if backups.is_dir():
+    entries = sorted((p for p in backups.iterdir() if p.is_dir() and not p.is_symlink()),
+                     key=lambda p: p.name, reverse=True)
+    for path in entries[5:]:
+        shutil.rmtree(path, ignore_errors=True)
+PRUNE
 open_menu

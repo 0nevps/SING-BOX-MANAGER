@@ -140,11 +140,15 @@ class NodeCrudTests(unittest.TestCase):
         self.assertEqual(['20000:30000'], outbound['server_ports'])
         self.assertNotIn('server_port', outbound)
         self.assertIn('@[2001:db8::1]:20000-30000/?', result['links'][0])
+        shown = self.action(1, [])
+        self.assertIn('端口跳跃提示', shown)
+        self.assertIn('mport=20000-30000', shown)
         self.action(3, ['1', '', '', '', '-'])
         result = export_user(self.store.read(), uid)
         self.assertEqual(443, result['config']['outbounds'][1]['server_port'])
         self.assertNotIn('server_ports', result['config']['outbounds'][1])
         self.assertIn('@[2001:db8::1]:443?', result['links'][0])
+        self.assertNotIn('端口跳跃提示', self.action(1, []))
 
     def test_reality_add_asks_once_for_target_and_sni(self):
         with patch('sbmanager.modules.node_manager.check_reality_target') as probe, \

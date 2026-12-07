@@ -142,9 +142,24 @@ class DeploymentTests(unittest.TestCase):
     def test_backup_restore(self):
         self.activate()
         with self.store.locked(): name = self.deployment.backup()
+        self.assertRegex(name, r'^\d{8}T\d{6}Z-\d{9}-[0-9a-f]{8}\.json$')
         self.manager.set_enabled(self.user, False)
         with self.store.locked(): self.deployment.restore(name)
         self.assertTrue(self.store.read()['users'][self.user]['enabled'])
+
+    def test_active_service_preflights_only_newly_added_listeners(self):
+        from sbmanager.modules.node_manager import configure
+        self.activate()
+        probed = []
+        self.service.preflight = lambda cfg: probed.append(cfg)
+        self.manager.set_enabled(self.user, False)
+        self.assertEqual([], probed)
+        configure(self.manager, self.engine, None,
+                  {'port': 8443, 'public_port': 8443, 'public_host': 'example.com', 'server_name': 'example.com'},
+                  name='HY2', protocol='hysteria2')
+        self.assertEqual(1, len(probed))
+        pairs = {(node['network'], node['listen_port']) for node in probed[0]['inbounds']}
+        self.assertEqual({('udp', 8443), ('tcp', 80)}, pairs)
 
     @unittest.skipUnless(os.environ.get('SING_BOX_TEST_BINARY'), 'set SING_BOX_TEST_BINARY for official engine check')
     def test_official_engine_server_and_client(self):

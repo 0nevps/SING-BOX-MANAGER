@@ -178,6 +178,31 @@ class SourceInstallationTests(unittest.TestCase):
                     self.assertEqual(0, result.returncode, result.stderr)
                     self.assertEqual(expected, result.stdout.strip())
 
+    def test_installer_prunes_old_builds_and_backups_while_keeping_current_and_previous(self):
+        snippet = SOURCE.split("<<'PRUNE' || true\n", 1)[1].split('\nPRUNE\n', 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            builds, backups = root / 'builds', root / 'install-backups'
+            builds.mkdir()
+            backups.mkdir()
+            created_builds = []
+            for idx in range(7):
+                path = builds / f'build-{idx}'
+                path.mkdir()
+                os.utime(path, (1_700_000_000 + idx, 1_700_000_000 + idx))
+                created_builds.append(path)
+                (backups / f'2026120{idx}T000000Z-1').mkdir()
+            # Keep oldest build as previous active build, newest as current.
+            result = subprocess.run(
+                ['python3', '-I', '-c', snippet, str(builds), str(backups),
+                 str(created_builds[-1]), str(created_builds[0])],
+                capture_output=True, text=True, timeout=10)
+            self.assertEqual(0, result.returncode, result.stderr)
+            remaining_builds = {p.name for p in builds.iterdir()}
+            self.assertEqual({'build-0', 'build-2', 'build-3', 'build-4', 'build-5', 'build-6'}, remaining_builds)
+            remaining_backups = sorted(p.name for p in backups.iterdir())
+            self.assertEqual([f'2026120{idx}T000000Z-1' for idx in range(2, 7)], remaining_backups)
+
     def test_workflow_pins_runner_compatible_with_python39(self):
         workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/checks.yml').read_text()
         self.assertIn('runs-on: ubuntu-24.04', workflow)

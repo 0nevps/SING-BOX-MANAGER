@@ -50,7 +50,9 @@ class Deployment:
                 'active': self.service.active()}
 
     def backup(self):
-        name = f'{time.time_ns()}-{uuid.uuid4().hex}.json'
+        now = time.time_ns()
+        stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now // 1_000_000_000))
+        name = f'{stamp}-{now % 1_000_000_000:09d}-{uuid.uuid4().hex[:8]}.json'
         atomic_write(self.backups / name, encode(self.snapshot()))
         return name
 
@@ -79,8 +81,29 @@ class Deployment:
             atomic_write(candidate, encode(config))
             self.engine.version()
             self.engine.check(candidate)
-            if not self.service.active() and getattr(self.service, "preflight", None):
-                self.service.preflight(config)
+            if getattr(self.service, "preflight", None):
+                if not self.service.active():
+                    self.service.preflight(config)
+                elif self.config_path.exists():
+                    from sbmanager.system.network import inbound_listeners
+                    current = json.loads(self.config_path.read_text())
+                    reused = {(proto, port) for proto, _, port in inbound_listeners(current)}
+                    if any(i.get('tls', {}).get('certificate_provider') for i in current.get('inbounds', [])):
+                        reused.add(('tcp', 80))
+                    added = []
+                    for inbound in config['inbounds']:
+                        if inbound['type'] == 'direct':
+                            protos = (inbound['network'],) if inbound.get('network') else ('tcp', 'udp')
+                        else:
+                            protos = ('udp',) if inbound['type'] == 'hysteria2' else ('tcp',)
+                        for proto in protos:
+                            if (proto, inbound['listen_port']) not in reused:
+                                added.append({'type': 'direct', 'listen': inbound.get('listen', '::'),
+                                              'listen_port': inbound['listen_port'], 'network': proto})
+                    if any(i.get('tls', {}).get('certificate_provider') for i in config['inbounds']) and ('tcp', 80) not in reused:
+                        added.append({'type': 'direct', 'listen': '::', 'listen_port': 80, 'network': 'tcp'})
+                    if added:
+                        self.service.preflight({'inbounds': added})
             previous = self.snapshot()
             self.backup()
             atomic_write(self.journal, encode(previous))
