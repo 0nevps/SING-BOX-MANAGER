@@ -44,6 +44,7 @@ def upgrade(deployment, version):
     binary = Path(deployment.engine.binary).resolve()
     candidate = binary.with_name('sing-box.candidate')
     backup = binary.with_name('sing-box.previous')
+    keep_backup = False
     try:
         atomic_write(candidate, binary_data)
         candidate.chmod(0o755)
@@ -71,8 +72,10 @@ def upgrade(deployment, version):
                         deployment.service.restart()
                         deployment.service.health(json.loads(deployment.config_path.read_text()))
                 except Exception as recovery:
+                    keep_backup = True
                     raise ValidationError('新版 sing-box 启动检查未通过，恢复旧版也失败。请到“服务管理 > 查看状态”和“查看日志”排查') from recovery
                 raise ValidationError('新版 sing-box 启动检查未通过，已换回旧版并重启服务。请到“服务管理 > 查看状态”和“查看日志”确认') from failure
     finally:
         candidate.unlink(missing_ok=True)
-        backup.unlink(missing_ok=True)
+        if not keep_backup:
+            backup.unlink(missing_ok=True)

@@ -231,6 +231,17 @@ class MaintenanceTests(unittest.TestCase):
         self.assertFalse(binary.with_name('sing-box.previous').exists())
         self.assertFalse(binary.with_name('sing-box.candidate').exists())
 
+        # If rollback itself fails, keep sing-box.previous for manual recovery.
+        service.health.side_effect = [ValidationError('boom'), ValidationError('rollback boom')]
+        with patch.object(kernel, 'INSTALL_LOCK', maintenance.INSTALL_LOCK), \
+             patch.object(kernel.platform, 'system', return_value='Linux'), \
+             patch.object(kernel.platform, 'machine', return_value='x86_64'), \
+             patch.object(kernel, 'download', side_effect=[release, tar_bytes]), \
+             patch.object(kernel, 'SingBox'):
+            with self.assertRaisesRegex(ValidationError, '恢复旧版也失败'):
+                kernel.upgrade(deployment, '1.14.8')
+        self.assertTrue(binary.with_name('sing-box.previous').exists())
+
 
 class MaintenanceMenuTests(unittest.TestCase):
     def menu(self, answers):
