@@ -1,3 +1,4 @@
+import concurrent.futures
 import errno
 import ipaddress
 import socket
@@ -6,17 +7,21 @@ from sbmanager.security import PortInUse, ValidationError
 
 
 def public_addresses():
-    result = {}
-    for family, url in [('ipv4', 'https://api4.ipify.org'), ('ipv6', 'https://api6.ipify.org')]:
+    def fetch(item):
+        family, url = item
         try:
             with urllib.request.urlopen(url, timeout=4) as response:
                 address = response.read(128).decode().strip()
             parsed = ipaddress.ip_address(address)
             if parsed.is_global:
-                result[family] = address
+                return family, address
         except (OSError, ValueError):
             pass
-    return result
+        return None
+
+    targets = [('ipv4', 'https://api4.ipify.org'), ('ipv6', 'https://api6.ipify.org')]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        return dict(item for item in pool.map(fetch, targets) if item is not None)
 
 
 def inbound_listeners(config):

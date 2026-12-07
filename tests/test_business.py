@@ -88,6 +88,7 @@ class BusinessTests(unittest.TestCase):
                 self.manager.add_user('Bob')
         self.assertEqual(before, self.store.path.read_bytes())
         self.assertEqual([], list(self.store.directory.glob('.state-*')))
+        self.assertEqual([], list(self.store.directory.glob('.pending-*')))
 
     def test_permissions_and_redaction(self):
         self.assertEqual(0o700, self.store.directory.stat().st_mode & 0o777)
@@ -122,6 +123,13 @@ class BusinessTests(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 self.manager.save_egress('bad', 'socks5', {'server': 'example.com', 'port': port,
                                                         'username': 'u', 'password': 'p'})
+
+    def test_corrupted_inbound_settings_rejected_and_parse_int_is_chinese(self):
+        from sbmanager.cli import parse_int
+        with self.assertRaises(ValidationError):
+            self.store.update(lambda state: state['inbounds'][self.first].update(settings='broken'))
+        with self.assertRaisesRegex(ValidationError, '监听端口必须是整数'):
+            parse_int('abc', '监听端口')
 
 
 if __name__ == '__main__':

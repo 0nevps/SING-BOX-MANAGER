@@ -105,15 +105,22 @@ class NodeCrudTests(unittest.TestCase):
         self.addresses.return_value = {'ipv4': '203.0.113.10'}
         for bad_domain in ('', '203.0.113.10', '2001:db8::1', 'localhost', '203.0.113.999', 'node.example.'):
             with self.subTest(bad_domain=bad_domain):
-                with self.assertRaises(ValueError):
-                    self.action(2, ['2', '', '', '', bad_domain, ''])
+                with self.assertRaises(Cancelled):
+                    self.action(2, ['2', '', '', '', bad_domain, '0'])
                 self.assertEqual({}, self.store.read()['inbounds'])
+        # Invalid domain or hop_range warns and allows retrying in place without restarting the form.
+        output = self.action(2, ['2', '', '', '', '203.0.113.10', 'ok.example', '30000-20000', '20000-30000'])
+        self.assertIn('不能填写 IP 地址', output)
+        self.assertIn('递增的端口', output)
+        saved = next(iter(self.store.read()['inbounds'].values()))
+        self.assertEqual('ok.example', saved['settings']['server_name'])
+        self.assertEqual('20000-30000', saved['settings']['hop_range'])
         # Legacy state that previously saved an IP as server_name must still load,
         # omit the IP default when edited, and save cleanly once changed to a domain.
         iid = self.manager.add_inbound('Legacy HY2', 'hysteria2')
         self.store.update(lambda state: state['inbounds'][iid].update(settings={
-            'port': 443, 'public_port': 443, 'public_host': '203.0.113.10', 'server_name': '203.0.113.10'}))
-        with patch('builtins.input', side_effect=['1', '', '', 'Hy2.Example.COM', '']) as reader, \
+            'port': 8443, 'public_port': 8443, 'public_host': '203.0.113.10', 'server_name': '203.0.113.10'}))
+        with patch('builtins.input', side_effect=['2', '', '', 'Hy2.Example.COM', '']) as reader, \
              contextlib.redirect_stdout(io.StringIO()):
             node_action(3, self.manager, self.engine)
         self.assertEqual('证书域名', reader.call_args_list[3].args[0].splitlines()[0])
@@ -124,8 +131,8 @@ class NodeCrudTests(unittest.TestCase):
             with self.assertRaises(Cancelled):
                 self.action(2, answers)
             self.assertEqual({}, self.store.read()['inbounds'])
-        with self.assertRaises(ValueError):
-            self.action(2, ['2', '', '', 'invalid host', '', ''])
+        with self.assertRaises(Cancelled):
+            self.action(2, ['2', '', '', 'invalid host', '0'])
         self.assertEqual({}, self.store.read()['inbounds'])
 
     def test_hopping_round_trip_and_disable(self):

@@ -4,10 +4,10 @@ import fcntl
 import json
 import os
 from pathlib import Path
-import tempfile
 from contextlib import contextmanager
 
 from sbmanager.security import ValidationError
+from sbmanager.core.transaction_manager import atomic_write, encode
 from sbmanager.core.validation import validate_state
 
 
@@ -63,20 +63,5 @@ class StateStore:
             if self.deployment and state.get("deployed"):
                 self.deployment.apply(state)
                 return copy.deepcopy(result)
-            fd, temporary = tempfile.mkstemp(prefix='.state-', dir=self.directory)
-            try:
-                with os.fdopen(fd, 'w', encoding='utf-8') as stream:
-                    json.dump(state, stream, ensure_ascii=False, indent=2)
-                    stream.write('\n')
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(temporary, self.path)
-                directory_fd = os.open(self.directory, os.O_RDONLY)
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
-            finally:
-                if os.path.exists(temporary):
-                    os.unlink(temporary)
+            atomic_write(self.path, encode(state))
             return copy.deepcopy(result)

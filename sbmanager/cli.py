@@ -7,12 +7,14 @@ import shutil
 import subprocess
 import sys
 import unicodedata
-from sbmanager.modules.node_manager import configure, ask_inbound_ports, is_ip, PROTOCOL_LABELS
+from sbmanager.modules.node_manager import (
+    PROTOCOL_LABELS, ask_inbound_ports, configure, domain, host, is_ip, websocket_path)
 from sbmanager.modules.export_manager import export_user
 from sbmanager.modules.certificate_manager import inspect
+from sbmanager.core.port_hopping import hop_range
 from sbmanager.core.transaction_manager import atomic_write, encode
 from sbmanager.core.forwarding import check_forward_conflict, validate_forward_listener
-from sbmanager.security import PortInUse
+from sbmanager.security import PortInUse, ValidationError
 from sbmanager.system.network import check_available
 from sbmanager.egress.registry import driver
 from sbmanager.egress.links import parse_link
@@ -311,6 +313,22 @@ def node_field(label, default=''):
     return value or default
 
 
+def validated_field(label, validate, default=''):
+    while True:
+        value = node_field(label, default)
+        try:
+            return validate(value)
+        except ValidationError as error:
+            message(f'{error}，请重新输入（输入 0 取消）', tone='warning')
+
+
+def parse_int(value, label):
+    try:
+        return int(value)
+    except ValueError:
+        raise ValidationError(f'{label}必须是整数，请重新输入') from None
+
+
 def reality_target(public_host, previous):
     current = previous.get('server_name') or previous.get('handshake', '')
     if current and is_ip(current):
@@ -362,7 +380,7 @@ def edit_node(manager, engine, adding=False):
         message('正在检测服务器公网 IP…', tone='info')
         addresses = network.public_addresses()
         default_host = addresses.get('ipv4') or addresses.get('ipv6', '')
-    values['public_host'] = node_field('公网 IP 或域名', default_host)
+    values['public_host'] = validated_field('公网 IP 或域名', host, default_host)
     if protocol == 'reality':
         target = reality_target(values['public_host'], previous)
         values['handshake'] = values['server_name'] = target
@@ -370,16 +388,24 @@ def edit_node(manager, engine, adding=False):
         previous_domain = previous.get('server_name', '')
         default_domain = previous_domain if previous_domain and not is_ip(previous_domain) else (
             '' if is_ip(values['public_host']) else values['public_host'])
-        values['server_name'] = node_field('证书域名', default_domain)
+        values['server_name'] = validated_field('证书域名', lambda value: domain(value, '证书域名'), default_domain)
         if protocol == 'hysteria2':
-            ports = node_field('UDP 跳跃范围（例如 20000-30000；输入 - 关闭）', previous.get('hop_range', '-'))
-            if ports == '-':
+            def validate_hop(value):
+                if value == '-':
+                    return None
+                hop_range({'hop_range': value})
+                return value
+            ports = validated_field('UDP 跳跃范围（例如 20000-30000；输入 - 关闭）',
+                                    validate_hop, previous.get('hop_range', '-'))
+            if ports is None:
                 values.pop('hop_range', None)
             else:
                 values['hop_range'] = ports
         if protocol == 'cloudflare_ws':
-            values['path'] = node_field('WebSocket 路径' if previous.get('path') else 'WebSocket 路径（留空自动生成）',
-                                        previous.get('path', ''))
+            values['path'] = validated_field(
+                'WebSocket 路径' if previous.get('path') else 'WebSocket 路径（留空自动生成）',
+                lambda value: websocket_path(value, previous.get('path')),
+                previous.get('path', ''))
     iid = configure(manager, engine, iid, values, name=name, protocol=protocol)
     message('节点已添加' if adding else '节点已保存')
     if protocol == 'cloudflare_ws':
@@ -541,7 +567,7 @@ def forward_action(action, manager):
 
         target = None
         while True:
-            port = int(node_field('监听端口', str(previous.get('listen_port', ''))))
+            port = parse_int(node_field('监听端口', str(previous.get('listen_port', ''))), '监听端口')
             values = validate_forward_listener({'listen': listen, 'listen_port': port, 'network': network})
             try:
                 check_listener(values)
@@ -550,7 +576,7 @@ def forward_action(action, manager):
                 continue
             if target is None:
                 target = node_field('目标 IP 或域名', previous.get('target', ''))
-                target_port = int(node_field('目标端口', str(previous.get('target_port', ''))))
+                target_port = parse_int(node_field('目标端口', str(previous.get('target_port', ''))), '目标端口')
             try:
                 check_listener(values)
                 entry = {'name': name, **values, 'target': target, 'target_port': target_port}
@@ -641,9 +667,9 @@ def backup_action(action, manager, deployment):
             name = deployment.backup()
         message('已创建备份：', name)
     else:
-        keep = int(ask('保留份数（至少 1）'))
+        keep = parse_int(ask('保留份数（至少 1）'), '保留份数')
         if keep < 1:
-            raise ValueError('至少保留 1 份备份')
+            raise ValidationError('至少保留 1 份备份')
         if confirm(f'将保留最近 {keep} 份备份，多余旧备份会被删除。'):
             with manager.store.locked():
                 state = manager.store._read()

@@ -36,6 +36,10 @@ def validate_state(state):
         for key, inbound in state['inbounds'].items():
             if inbound['id'] != key or inbound['protocol'] not in PROTOCOLS:
                 raise ValueError()
+            if 'name' in inbound and (not isinstance(inbound['name'], str) or not inbound['name'].strip()):
+                raise ValueError()
+            if 'settings' in inbound and not isinstance(inbound['settings'], dict):
+                raise ValueError()
         for key, profile in state['egress'].items():
             from sbmanager.egress.registry import driver
             if profile['id'] != key:
